@@ -1,0 +1,5 @@
+__pycache__/
+*.pyc
+.DS_Store
+# research notes and cloned repositories; kept locally, not published
+.research/
