@@ -124,14 +124,30 @@ class Review(unittest.TestCase):
         self.assertEqual(kit.rule_ids(review), ["R-01"])
         self.assertEqual(kit.overall_signal(kit.score(self.files), review), "red")
 
-    def test_a_long_reason_is_shortened_and_a_long_text_names_the_field_and_the_limit(self):
+    def test_a_long_text_is_shortened_and_the_review_is_kept(self):
         raw = clean_review()
         raw["assessments"]["tests"] = {**raw["assessments"]["tests"], "reason_ko": "가" * 91}
         reason = kit.validate_review(raw, self.files)["assessments"]["tests"]["reason_ko"]
         self.assertEqual((len(reason), reason[-1]), (90, "…"))          # a table cell: shortened, review kept
+        line = kit.validate_review(EXAMPLE, self.files)["comments"][0]["line"]
         raw["intent"] = "가" * 1201
-        with self.assertRaisesRegex(ValueError, r"intent is 1201 characters; the limit is 1200"):
-            kit.validate_review(raw, self.files)
+        raw["comments"] = [{"path": self.files[0]["filename"], "line": line, "severity": "blocking", "body": "나" * 1201},
+                           {"path": "src/other.py", "line": 1, "severity": "blocking", "body": "다" * 1201}]
+        review = kit.validate_review(raw, self.files)                  # one long finding used to drop them all
+        for text in (review["intent"], review["comments"][0]["body"], review["unanchored_blockers"][0]):
+            self.assertEqual((len(text), text[-1]), (1200, "…"))
+        self.assertIn("within 1200 characters", kit.instructions("Korean"))
+
+    def test_blocking_findings_are_never_left_out_and_the_rest_are_counted(self):
+        patch = "@@ -0,0 +1,14 @@\n" + "\n".join(f"+line{n}" for n in range(1, 15))
+        found = [{"path": "src/cart.py", "line": n, "body": f"문제 {n}", "severity": "minor" if n <= 7 else "blocking"}
+                 for n in range(1, 15)]
+        found += [{"path": "src/other.py", "line": n, "body": f"줄 없는 문제 {n}", "severity": "blocking"} for n in range(6)]
+        review = kit.validate_review(clean_review(comments=found), [changed("src/cart.py", patch, 14, 0)])
+        self.assertEqual([c["severity"] for c in review["comments"]], ["blocking"] * 7 + ["minor"] * 5)
+        self.assertEqual((review["more_findings"], len(review["unanchored_blockers"])), (2, 6))
+        self.assertIn("2건 생략", kit.review_md(kit.score(self.files), review, "로컬 리뷰"))    # shown locally too
+        self.assertNotIn("more_findings", kit.validate_review(clean_review(), self.files))
 
     def test_customer_impact_is_assessed_and_red_goes_to_a_person(self):
         raw = clean_review()
@@ -325,20 +341,20 @@ class Providers(unittest.TestCase):
             kit.call_anthropic("k", "m", "sys", "ctx", post=lambda *a, **k: answers.pop(0))
         self.assertEqual(answers, [good])                                # two calls at most
 
-    def test_findings_are_cut_to_five_only_after_the_check(self):
-        patch = "@@ -0,0 +1,8 @@\n" + "\n".join(f"+line{n}" for n in range(1, 9))
-        findings = [{"path": "src/cart.py", "line": n, "body": f"문제 {n}", "severity": "blocking"} for n in range(1, 8)]
+    def test_findings_are_cut_only_after_the_check(self):
+        patch = "@@ -0,0 +1,9 @@\n" + "\n".join(f"+line{n}" for n in range(1, 10))
+        findings = [{"path": "src/cart.py", "line": n, "body": f"문제 {n}", "severity": "blocking"} for n in range(1, 10)]
 
         def fake(key, model, system, context, schema=None, **limits):
-            if schema is kit.VERIFY_SCHEMA:                              # the first five are false alarms
-                return {"verdicts": [{"index": n, "real": n >= 5, "reason": "확인"} for n in range(7)]}
+            if schema is kit.VERIFY_SCHEMA:                              # the first seven are false alarms
+                return {"verdicts": [{"index": n, "real": n >= 7, "reason": "확인"} for n in range(9)]}
             self.assertNotIn("up to five", system)
             return clean_review(comments=findings)
-        pr = {"title": "t", "body": "", "files": [changed("src/cart.py", patch, 8, 0)]}
+        pr = {"title": "t", "body": "", "files": [changed("src/cart.py", patch, 9, 0)]}
         _, review = kit.model_review(pr, None, kit.load_config(None), {"PR_REVIEW_OPENAI_API_KEY": "o"},
                                      calls={"openai": fake, "anthropic": None}, read_text=lambda path: "x")
-        self.assertEqual([c["line"] for c in review["comments"] if c["severity"] == "blocking"], [6, 7])
-        self.assertEqual((len(review["comments"]), review["more_findings"]), (5, 2))
+        self.assertEqual([c["line"] for c in review["comments"] if c["severity"] == "blocking"], [8, 9])
+        self.assertEqual((len(review["comments"]), review["more_findings"]), (7, 2))
 
     def test_model_review_sends_rules_and_validates(self):
         seen = {}
@@ -649,7 +665,7 @@ class GitHubFlow(unittest.TestCase):
         fake, seen = self.second_round("ahead")
         self.assertEqual([item["path"] for item in seen["files"]], ["src/cart.py"])  # still the whole PR
         self.assertEqual(seen["changed_since_last_review"], [{"path": "src/cart.py", "patch": "@@ -2 +2 @@\n-x\n+d"}])
-        self.assertEqual(seen["previous_findings"], [{"path": "src/cart.py", "line": 1, "body": "old finding"}])
+        self.assertEqual(seen["previous_findings"], [{"path": "src/cart.py", "line": 1, "severity": "blocking", "body": "old finding"}])
         self.assertIn("previous_findings", seen["system"])
         self.assertEqual(seen["verified"], ["src/cart.py"])            # the blocking finding was checked once more
         posted = fake.posted("/reviews")[0]
@@ -671,6 +687,52 @@ class GitHubFlow(unittest.TestCase):
                         thread("answered", authors=("github-actions", "alice")), thread("someone-else", review_id=99)]
         self.run_review(fake)
         self.assertEqual(fake.resolved, ["fixed"])
+
+    def later_round(self, threads, model=None, body="first round", comments=()):
+        """The next commit's review of a PR whose first review is on it, with these threads."""
+        fake = FakeGitHub([changed("src/cart.py", self.TWO_LINES, plus=2, minus=2)])
+        fake.reviews = [{"id": 11, "user": {"login": "github-actions[bot]"},
+                         "body": f"<!-- {kit.MARKER} {'b' * 40} {'p' * 40} model -->\n{body}"}]
+        fake.compare = {"status": "ahead", "files": [changed("src/cart.py", "@@ -2 +2 @@\n-x\n+d")]}
+        fake.threads, fake.comments = threads, list(comments)
+        return self.run_review(fake, model=model)          # by default the model now finds nothing
+
+    def test_an_open_blocking_finding_holds_the_merge_even_when_the_model_drops_it(self):
+        def thread(severity="blocking", resolved=False, outdated=False, review_id=11):
+            body = kit.inline_body({"path": "src/cart.py", "line": 1, "severity": severity, "body": "문제"})
+            return {"id": "t", "isResolved": resolved, "isOutdated": outdated, "path": "src/cart.py",
+                    "comments": {"nodes": [{"body": body, "author": {"login": "github-actions"},
+                                            "pullRequestReview": {"databaseId": review_id}}]}}
+        held = self.later_round([thread(), thread()])
+        self.assertFalse(held.merged)
+        self.assertIn("이전 막는 지적 2건", held.posted("/reviews")[0]["body"])
+        for closed in (thread(resolved=True), thread(outdated=True), thread("suggestion"), thread(review_id=99)):
+            self.assertTrue(self.later_round([closed]).merged)
+        self.assertFalse(self.later_round([{"broken": True}]).merged)      # unreadable: a person looks
+        clean = self.run_review(FakeGitHub([changed("src/cart.py")]))      # a first review reads no threads
+        self.assertFalse([data for data in clean.posted("graphql") if "isResolved" in data["query"]])
+
+    def test_every_earlier_blocking_finding_goes_back_to_the_model(self):
+        first = kit.validate_review(clean_review(comments=[
+            {"path": "src/other.py", "line": 3, "severity": "blocking", "body": "호출하는 `쪽`이 깨진다"}]),
+            [changed("src/cart.py")])
+        body = kit.review_md(kit.score([changed("src/cart.py")]), first, "source")
+        long = [{"pull_request_review_id": 11, "path": "src/cart.py", "line": None,
+                 "body": kit.inline_body({"path": "src/cart.py", "line": n, "severity": "blocking", "body": f"{n}" + "가" * 900})}
+                for n in range(6)]
+        seen = {}
+        self.later_round([], model=self.capture(seen), body=body, comments=long)
+        self.assertEqual(len([f for f in seen["previous_findings"] if f["path"]]), 6)      # over the 8 kB budget
+        self.assertEqual([f for f in seen["previous_findings"] if not f["path"]],
+                         [{"path": None, "line": None, "severity": "blocking", "body": "호출하는 `쪽`이 깨진다"}])
+        self.assertIn("Report a blocking problem wherever it is in the PR", seen["system"])
+
+    def test_a_blocking_finding_is_posted_on_a_line_that_only_had_a_suggestion(self):
+        was = kit.inline_body({"path": "src/cart.py", "line": 1, "severity": "suggestion", "body": "이름"})
+        now = {"path": "src/cart.py", "line": 1, "severity": "blocking", "body": "금액이 틀린다"}
+        fake = self.later_round([], model=self.capture({}, comments=[now]),
+                                comments=[{"pull_request_review_id": 11, "path": "src/cart.py", "line": 1, "body": was}])
+        self.assertEqual([item["line"] for item in fake.posted("/reviews")[0]["comments"]], [1])
 
     def test_rewritten_branch_gets_a_plain_full_review(self):
         for status in ("diverged", None):
