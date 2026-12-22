@@ -86,12 +86,12 @@
 | 기본 입력 | PR 제목·본문, diff, 기본 브랜치의 `REVIEW.md`(20KB까지. 넘으면 줄 단위로 자르고 리뷰 본문에 경고를 적는다) | [`pr-review-lite`][lite](`MAX_RULES_BYTES`) |
 | 다른 지침 파일 | base 커밋의 `CLAUDE.md`, `AGENTS.md`, 하위 폴더 `REVIEW.md`를 루트와 바뀐 파일의 상위 폴더에서 읽는다. 합쳐서 20KB까지 | [Claude Code Review][cc-review](CLAUDE.md), [pr-agent][pr-agent](AGENTS.md), [CodeRabbit][coderabbit] |
 | 입력 한도 | 모델에 주는 입력이 100KB(`max_model_kb`)를 넘으면 잘라서 넣지 않고 모델 리뷰를 하지 않는다. 그 PR은 리뷰 미완료라서 사람에게 간다. 일부만 본 리뷰가 자동 머지로 이어지지 않게 하려는 것이다 | [`pr-review-lite`][lite](`MAX_MODEL_BYTES`) |
-| 출력 한도와 제한 시간 | 모델 응답 상한은 6000토큰(`max_output_tokens`), 호출 한 번의 제한 시간은 90초(`model_timeout_sec`)이고 저장소마다 바꿀 수 있다. 응답이 잘리거나 시간이 넘으면 리뷰 미완료다 | [Anthropic 문서][adaptive-thinking](`max_tokens`는 사고와 응답을 합친 상한이다) |
+| 출력 한도와 제한 시간 | 모델 응답 상한은 16000토큰(`max_output_tokens`), 호출 한 번의 제한 시간은 180초(`model_timeout_sec`)이고 저장소마다 바꿀 수 있다. 응답이 잘리거나 시간이 넘으면 리뷰 미완료다 | [Anthropic 문서][adaptive-thinking](`max_tokens`는 사고와 응답을 합친 상한이다). 16000은 [Anthropic 모델 이전 가이드][model-migration]의 예시 값이다(2026-12-22 확인). 사고를 끌 수 없는 모델이 있어 여유를 둔다 |
 | 제외 파일 | lock 파일, 생성 코드, 빌드 산출물, 바이너리와 `skip_paths`의 경로는 모델에 주지 않고 리뷰 본문에 적는다. 제외 파일이 있어도 자동 머지는 허용한다. 바뀐 파일이 전부 제외되면 사람에게 넘긴다 | [CodeRabbit][coderabbit]은 제외하고도 승인한다. [pr-agent][pr-agent]는 제외 파일이 있으면 자동 승인하지 않는다 |
 | 연결된 이슈 | PR이 닫는 이슈를 3개까지 읽어 충족 / 미충족 / 불분명을 리뷰에 적는다. 판정에는 쓰지 않는다 | [CodeRabbit][coderabbit](Issue Assessment 기본이 경고), [pr-agent][pr-agent] |
 | 건너뛰는 PR | 봇 계정의 PR(`skip_bots`, 기본 켬), 지정한 라벨이나 제목 키워드의 PR은 리뷰도 자동 머지도 하지 않는다 | [pr-agent][pr-agent](봇 PR을 기본으로 건너뜀), [CodeRabbit][cr-auto] |
 | 리뷰 모델 | OpenAI와 Anthropic을 둘 다 지원한다(`pr-review-lite`는 OpenAI만). 모델 이름은 제공사별로 받고, 이름이 없는 Anthropic은 고르지 않는다. `auto`는 PR 제목·본문·브랜치 이름에 흔적이 남은 작성 도구와 다른 쪽을 고른다 | [영상][video](Claude Code로 쓰고 Codex로 리뷰), [`codex-review` 스킬][codex-review], [판교 뚜벅초 영상][pangyo]. 자동 선택은 [Greptile 발표][greptile-talk]뿐이다(근거 한 곳) |
-| Anthropic 호출 | 구조화 출력(`output_config.format`)을 쓴다. 강제 도구 호출은 현재 모델에서 400 오류다 | [Anthropic 구조화 출력 문서][structured] |
+| Anthropic 호출 | 구조화 출력(`output_config.format`)을 쓴다. 강제 도구 호출은 현재 모델에서 400 오류다. 응답이 스키마에 맞지 않아 중단되면(`schema_enforcement_failed`) 버리고 한 번만 다시 부른다. 그래도 안 되면 리뷰 미완료다 | [Anthropic 구조화 출력 문서][structured], [모델 이전 가이드][model-migration] |
 
 ### 평가와 지적
 
@@ -99,7 +99,9 @@
 |---|---|---|
 | 평가 순서 | 의도 → 아키텍처 → 테스트 → 영향 → 인라인 지적. 각각 🟢🟠🔴와 한 줄 이유. 한 줄 이유가 길면 끝을 잘라 쓴다 | [영상][video] 1:54–5:28, [`pr-review-lite`][lite](`REVIEW_SCHEMA`) |
 | 고객 영향 | 바뀐 동작이 고객의 돈, 데이터, 보안, 또는 전체·대다수 사용자의 핵심 흐름에 피해를 줄 수 있으면 🔴로 사람에게 보낸다. 일부 사용자만이거나 범위를 판단할 수 없으면 🟠다. 위험 점수와 등급은 바꾸지 않는다 | [CodeRabbit Merge Risk][cr-merge-risk](데이터 무결성·보안·가용성·권한), [Qodo Merge Risk][qodo-risk](손상 정도), [Warp][warp-risk](impact), [Atlassian][atlassian-sev]·[PagerDuty][pagerduty-sev](범위로 장애 등급을 나눔) |
-| 지적 등급 | blocking / suggestion / minor. 인라인은 5개까지, 바뀐 줄에만 단다. 고칠 것이 없으면 없다고 쓴다 | [`pr-review-lite`][lite](`validate_review()`), [`codex-review` 스킬][codex-review] |
+| 지적 등급 | blocking / suggestion / minor. 바뀐 줄에만 단다. 고칠 것이 없으면 없다고 쓴다 | [`pr-review-lite`][lite](`validate_review()`), [`codex-review` 스킬][codex-review] |
+| 지적 개수 | 모델에는 찾은 것을 모두 적게 하고, 막는 지적을 확인한 뒤 코드가 심각한 순으로 5개만 남긴다. 생략한 개수는 리뷰에 적는다. `pr-review-lite`는 찾을 때부터 5개로 제한한다 | 최신 모델은 "심각한 것만" 같은 지시를 그대로 따라 덜 보고하므로, 모두 보고하게 하고 따로 거르라고 한다([Anthropic 프롬프트 문서][prompting-opus], [CodeRabbit 평가][cr-opus5]) |
+| 심각도와 제외 | `REVIEW.md`에 심각도와 "보고하지 않을 것" 칸이 있으면 등급과 지적 여부를 그 기준으로 정한다. 보안 문제와 데이터 손실은 이 칸으로 낮추거나 숨기지 못한다 | [Claude Code Review 문서][cc-review-customize](예시의 What Important means here, Do not report), [Claude Code 글][cc-best](실패의 정의, 건너뛸 것) |
 | 규칙 인용 | 규칙을 적용한 지적은 `[R-01]`로 시작한다. 인라인 댓글에는 규칙 ID를 숨은 주석으로도 넣고 인용 집계는 그 주석을 읽는다 | `[R-01]`은 [`pr-review-lite`][lite]. 숨은 주석은 [CodeRabbit][coderabbit], [open-code-review][ocr], [pr-agent][pr-agent]가 모두 쓴다 |
 | 지적 확인 | 로컬 리뷰는 지적마다 `파일:줄`을 열어 확인하고 틀린 지적은 지운다. GitHub 리뷰는 막는 지적만 그 파일 전체와 함께 모델에 한 번 더 묻고, 코드와 맞지 않으면 고치면 좋음으로 낮춘다. 판단이 서지 않거나 호출이 실패하면 그대로 둔다(`verify_blocking`) | [Claude Code Review 문서][cc-review](Verify 단계), [Claude Code Review 영상][cc-review-video](찾는 에이전트와 검증 에이전트), [Cursor Bugbot 글][cursor-building](검증 모델로 오탐 거름), [Uber uReview][uber], [`codex-review` 스킬][codex-review] |
 | 테스트의 질 | 테스트가 있다는 것만으로 🟢를 주지 않는다. 구현을 그대로 다시 단언하는 테스트, 실패할 수 없는 테스트, 꺼 버린 테스트를 지적한다 | [Matt Pocock][pocock] 5:00, [John Kim][john-kim] 7:00, [Spotify 글][spotify] |
@@ -173,10 +175,11 @@
 
 ## 9. REVIEW.md 갱신과 응축
 
-**형식.** `REVIEW.md`에는 규칙과 검사 두 섹션만 둔다. 위험 경로와 있었던 일은 `.github/pr-review/history.md`에 둔다. 리뷰 모델은 `REVIEW.md`만 읽고, 위험 점수 계산이 이력 파일의 위험 경로를 읽는다. `pr-review-lite`와 영상은 네 섹션을 모두 `REVIEW.md`에 두지만, 스타 500 이상 저장소 10곳의 `REVIEW.md`([anthropics/anthropic-sdk-python][ex-anthropic], [vercel/next.js][ex-next], [oven-sh/bun][ex-bun] 등)와 [Claude Code Review 문서][cc-review-customize]는 규칙만 둔다.
+**형식.** `REVIEW.md`에는 심각도, 보고하지 않을 것, 규칙, 검사 네 섹션만 둔다. 모두 리뷰 방식을 바꾸는 지시다. 위험 경로와 있었던 일은 `.github/pr-review/history.md`에 둔다. 리뷰 모델은 `REVIEW.md`만 읽고, 위험 점수 계산이 이력 파일의 위험 경로를 읽는다. `pr-review-lite`와 영상은 네 섹션을 모두 `REVIEW.md`에 두지만, 스타 500 이상 저장소 10곳의 `REVIEW.md`([anthropics/anthropic-sdk-python][ex-anthropic], [vercel/next.js][ex-next], [oven-sh/bun][ex-bun] 등)와 [Claude Code Review 문서][cc-review-customize]는 이력을 두지 않는다.
 
 | 파일 | 섹션 | 내용 | 채우는 주체 |
 |---|---|---|---|
+| `REVIEW.md` | 심각도, 보고하지 않을 것 | 이 저장소에서 무엇이 실패인지, CI가 막는 것처럼 지적하지 않을 것(5장) | 스킬이 후보를 만들고 사람이 PR로 승인 |
 | `REVIEW.md` | 규칙 | `- **R-01** · 경로 · 지킬 것 · 확인 방법 · 근거`. 코드를 봐도 알 수 없는 것만 적는다 | 스킬이 후보를 만들고 사람이 PR로 승인 |
 | `REVIEW.md` | 검사 | 실제로 돌릴 검사 명령 | 스킬이 CI 설정에서 찾음 |
 | `history.md` | 위험 경로, 있었던 일 | 장애·revert가 났던 경로, 최근 PR과 장애 표 | 스크립트가 실행마다 다시 만듦 |
@@ -185,6 +188,8 @@
 |---|---|
 | 머지된 PR과 열린 PR | [영상][video] 11:00, [`pr-review-lite`][lite] |
 | revert 커밋과 8장의 장애 기록 | [영상][video] 11:58, [Anthropic 글][anthropic-team], [Greptile 발표][greptile-talk] |
+| 처음 만들 때는 지난 1년치를 읽는다 | [실밸개발자 영상][context-short](PR을 전부 읽음), [Anthropic PR 글][anthropic-prs](12개월), [Cursor Bugbot 문서][bugbot-docs](이력을 한꺼번에 읽혀 규칙 생성) |
+| 뒤따른 수정(fix-forward) | revert 없이 고친 문제도 평가 사례 후보다. `learn.py outcomes`가 제목과 `git blame`(30일 안에 쓴 줄을 고쳤는지)으로 후보를 뽑고 사람이 확인한다. 결과 신호로 쓰는 것은 [Anthropic PR 글][anthropic-prs]에서 가져왔다(근거 한 곳). 30일은 정한 값이다 |
 | 사람이 달았는데 AI가 놓친 코멘트, 사람이 틀렸다고 한 AI 지적 | [Cursor Bugbot 글][cursor-bugbot], [ByteDance BitsAI-CR 논문][bytedance], [Google AutoCommenter 논문][autocommenter], [Matt Pocock][pocock] 20:00 |
 
 | 갱신·응축 규칙 | 근거 |
@@ -197,7 +202,7 @@
 | 상한에 가까워지면 영역별 하위 `REVIEW.md`로 나눈다. 리뷰는 바뀐 파일의 상위 폴더에 있는 것을 읽는다(5장) | [Claude Code Review 문서][cc-review-customize](하위 디렉터리 REVIEW.md), [Codex AGENTS.md 문서][codex-agents](중첩 AGENTS.md), [GitHub Copilot 문서][copilot-custom] |
 | 리뷰 규칙은 `REVIEW.md`에만 둔다. 구현 에이전트가 읽는 `CLAUDE.md`·`AGENTS.md`에 넣지 않는다 | [Matt Pocock][pocock] 11:10, [Claude Code Review 문서][cc-review] |
 
-**평가 세트.** revert나 장애를 낸 PR과 문제없는 PR 몇 건을 사례로 모아 두고, `REVIEW.md`·프롬프트·모델을 바꿀 때 리뷰를 다시 돌려 예전 버그를 여전히 잡는지, 헛지적이 늘지 않는지 본다. 채점은 blocking 여부만 본다. 근거: [Anthropic 글][anthropic-team](incident를 평가 세트로), [Greptile 발표][greptile-talk] 7:40, [Uber uReview][uber], [Laurie Voss][voss] 20:20.
+**평가 세트.** revert, 장애, 뒤따른 수정을 부른 PR과 문제없는 PR 몇 건을 사례로 모아 두고, `REVIEW.md`·프롬프트·모델을 바꿀 때 리뷰를 다시 돌려 예전 버그를 여전히 잡는지, 헛지적이 늘지 않는지 본다. 채점은 blocking 여부만 본다. 근거: [Anthropic 글][anthropic-team](incident를 평가 세트로), [Greptile 발표][greptile-talk] 7:40, [Uber uReview][uber], [Laurie Voss][voss] 20:20.
 
 **지적 처리 비율.** `learn.py metrics --repo`가 머지된 PR의 리뷰 지적 가운데 그 줄의 코드가 바뀐 비율과 👎 수를 등급별로 센다. 평가 세트는 "버그를 잡는가"를, 이 비율은 "지적이 쓸모 있는가"를 본다. 줄이 다른 이유로 바뀐 경우도 세므로 조금 높게 나온다. 근거: [Claude Code Review 영상][cc-review-video](지적마다 고침·틀림·상관없음을 셈), [Cursor Bugbot 글][cursor-bugbot](해결률로 변경을 채택), [Cursor 가이드][cursor-guide](머지 시점에 고쳐졌는지).
 
@@ -222,6 +227,13 @@
 [cca-security]: https://github.com/anthropics/claude-code-action/blob/main/docs/security.md
 [cc-hooks]: https://code.claude.com/docs/en/hooks
 [approvals]: https://code.claude.com/docs/en/approvals.md
+[model-migration]: https://platform.claude.com/docs/en/models/opus-5-6/migration-guide
+[prompting-opus]: https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-opus-5
+[cr-opus5]: https://coderabbit.ai/blog/opus-5-model-review
+[cc-best]: https://claude.dev/blog/rethinking-claude-code-best-practices/
+[anthropic-prs]: https://claude.dev/blog/our-prs-doubled-every-45-days/
+[context-short]: https://www.youtube.com/shorts/GFSIR4yogX4
+[bugbot-docs]: https://docs.grok.com/build/agents-window/bugbot
 [structured]: https://platform.claude.com/docs/en/build-with-claude/structured-outputs
 [agentskills]: https://agentskills.io/specification
 [anthropics-skills]: https://github.com/anthropics/skills
