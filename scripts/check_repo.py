@@ -17,6 +17,7 @@ KIT_COPIES = {                                   # skill -> the kit files it run
 }
 KIT_FILES = ("review.py", "learn.py")
 SKILLS = ("pr-review", "pr-review-setup", "review-md", "post-deploy-watch")
+MAX_LINE = 600                                   # one line must not hide what the 100-line limit is for
 SECTIONS = ("## 언제 쓰나", "## 순서", "## 근거", "## 하지 말 것")
 
 
@@ -49,6 +50,8 @@ def main():
             problems.append(f"{skill}/SKILL.md: frontmatter name must be {skill}.")
         if len(text.splitlines()) > 100:
             problems.append(f"{skill}/SKILL.md is longer than 100 lines.")
+        problems += [f"{skill}/SKILL.md:{number} is {len(line)} characters. Split it, or move detail to references/."
+                     for number, line in enumerate(text.splitlines(), 1) if len(line) > MAX_LINE]
         problems += [f"{skill}/SKILL.md lacks the section {section!r}." for section in SECTIONS if section not in text]
         for link in re.findall(r"\]\(([^)#]+)\)", text):
             if "://" not in link and not (path.parent / link).exists():

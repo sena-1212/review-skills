@@ -280,6 +280,13 @@ class Setup(unittest.TestCase):
             self.assertEqual((target / ".github" / "pr-review" / "review.py").read_bytes(),
                              (ROOT / "kit" / "review.py").read_bytes())
 
+    def test_config_reference_lists_every_setting_with_its_default(self):
+        sys.path.insert(0, str(ROOT / "kit"))
+        import review as kit
+        text = (ROOT / "pr-review-setup" / "references" / "config.md").read_text(encoding="utf-8")
+        listed = re.findall(r"(?m)^\| `(\w+)` \| `(.+?)` \|", text)
+        self.assertEqual({key: json.loads(value) for key, value in listed}, kit.DEFAULTS)
+
     def test_off_keeps_the_workflow_read_only(self):
         with tempfile.TemporaryDirectory() as temp:
             subprocess.run(["git", "init", "-q", "-b", "main", temp], check=True)
