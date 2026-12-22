@@ -195,6 +195,9 @@ class Review(unittest.TestCase):
         self.assertEqual([(c["line"], c["severity"]) for c in review["comments"]], [(2, "blocking")])
         self.assertNotIn("unanchored_blockers", review)
 
+    def test_the_model_is_told_where_to_put_a_problem_caused_by_deleted_code(self):
+        self.assertIn("caused by deleted code, use the nearest unchanged line", kit.instructions("Korean"))
+
     def test_irreversible_is_required_and_red(self):
         raw = clean_review()
         del raw["irreversible"]
@@ -729,6 +732,29 @@ class GitHubFlow(unittest.TestCase):
         self.assertFalse(self.later_round([{"broken": True}]).merged)      # unreadable: a person looks
         clean = self.run_review(FakeGitHub([changed("src/cart.py")]))      # a first review reads no threads
         self.assertFalse([data for data in clean.posted("graphql") if "isResolved" in data["query"]])
+
+    def test_two_blocking_findings_on_one_line_are_checked_and_kept_separately(self):
+        found = [{"path": "src/cart.py", "line": 1, "severity": "blocking", "body": body}
+                 for body in ("틀린 지적", "진짜 버그", "진짜 버그")]
+        found.append({**found[0], "severity": "minor", "body": "이름"})
+
+        def model(key, name, system, context, **limits):
+            if limits.get("schema") is kit.VERIFY_SCHEMA:
+                return {"verdicts": [{"index": item["index"], "real": item["body"] != "틀린 지적", "reason": "확인"}
+                                     for item in json.loads(context)["findings"]]}
+            return clean_review(comments=found)
+        fake = self.run_review(FakeGitHub([changed("src/cart.py")]), model=model)
+        self.assertFalse(fake.merged)
+        posted = [kit.plain_md(item["body"]) for item in fake.posted("/reviews")[0]["comments"]]
+        self.assertEqual(posted, ["진짜 버그", "틀린 지적 (검증 / Check: 확인)"])
+
+    def test_a_different_blocking_finding_on_a_line_with_an_open_one_is_posted(self):
+        old, new = ({"path": "src/cart.py", "line": 1, "severity": "blocking", "body": body} for body in ("금액이 틀린다", "권한 확인이 없다"))
+        lesser = {**old, "severity": "suggestion", "body": "이름"}
+        fake = self.later_round([], model=self.capture({}, comments=[old, new]),
+                                comments=[{"pull_request_review_id": 11, "path": "src/cart.py", "line": 1,
+                                           "body": kit.inline_body(item)} for item in (old, lesser)])
+        self.assertEqual([kit.plain_md(item["body"]) for item in fake.posted("/reviews")[0]["comments"]], ["권한 확인이 없다"])
 
     def test_an_earlier_blocking_finding_without_a_line_holds_the_merge(self):
         files = [changed("src/cart.py")]
