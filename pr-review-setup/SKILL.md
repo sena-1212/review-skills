@@ -71,10 +71,10 @@ python3 -I <skill>/setup.py TARGET --dry-run --auto-merge medium --provider auto
 ```bash
 npx skills update && python3 -I <skill>/setup.py TARGET --apply --update
 ```
-3. `git status --short`로 바뀐 파일을 보인다. `.github/pr-review/`, 스킬 폴더(`.agents/skills/` 등), `skills-lock.json`만 바뀌어야 한다. `.github/workflows/`가 바뀌었으면 커밋하지 말고 사용자에게 무엇이 달라졌는지 보인다.
+3. `git status --short`로 바뀐 파일을 보인다. `.github/pr-review/`, 스킬 폴더(`.agents/skills/` 등), `skills-lock.json`이 바뀐다. 새 버전이 워크플로를 고쳤으면 `.github/workflows/pr-review.yml`도 바뀐다(제한 시간 등). 그때는 `git diff`로 차이를 보이고, 저장소가 직접 고친 내용이 사라지지 않았는지 사용자가 확인한 뒤에 커밋한다. 그 밖의 파일이 바뀌었으면 커밋하지 않는다.
 4. 사용자가 확인하면 커밋한다. push와 PR은 사용자가 한다. 이 PR은 리뷰 kit과 에이전트 설정을 바꾸므로 HIGH로 나오고 사람이 머지한다.
 
-완료: 바뀐 파일 목록과, 워크플로가 바뀌지 않았다는 확인.
+완료: 바뀐 파일 목록과, 워크플로가 바뀌었다면 그 차이를 사용자가 확인했다는 답.
 
 ## 근거
 

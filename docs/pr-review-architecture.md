@@ -86,7 +86,7 @@
 | 기본 입력 | PR 제목·본문, diff, 기본 브랜치의 `REVIEW.md`(20KB까지. 넘으면 줄 단위로 자르고 리뷰 본문에 경고를 적는다) | [`pr-review-lite`][lite](`MAX_RULES_BYTES`) |
 | 다른 지침 파일 | base 커밋의 `CLAUDE.md`, `AGENTS.md`, 하위 폴더 `REVIEW.md`를 루트와 바뀐 파일의 상위 폴더에서 읽는다. 합쳐서 20KB까지 | [Claude Code Review][cc-review](CLAUDE.md), [pr-agent][pr-agent](AGENTS.md), [CodeRabbit][coderabbit] |
 | 입력 한도 | 모델에 주는 입력이 100KB(`max_model_kb`)를 넘으면 잘라서 넣지 않고 모델 리뷰를 하지 않는다. 그 PR은 리뷰 미완료라서 사람에게 간다. 일부만 본 리뷰가 자동 머지로 이어지지 않게 하려는 것이다 | [`pr-review-lite`][lite](`MAX_MODEL_BYTES`) |
-| 출력 한도와 제한 시간 | 모델 응답 상한은 16000토큰(`max_output_tokens`), 호출 한 번의 제한 시간은 180초(`model_timeout_sec`)이고 저장소마다 바꿀 수 있다. 응답이 잘리거나 시간이 넘으면 리뷰 미완료다 | [Anthropic 문서][adaptive-thinking](`max_tokens`는 사고와 응답을 합친 상한이다). 16000은 [Anthropic 모델 이전 가이드][model-migration]의 예시 값이다(2026-12-22 확인). 사고를 끌 수 없는 모델이 있어 여유를 둔다 |
+| 출력 한도와 제한 시간 | 모델 응답 상한은 16000토큰(`max_output_tokens`), 호출 한 번의 제한 시간은 180초(`model_timeout_sec`)이고 저장소마다 바꿀 수 있다. 응답이 잘리거나 시간이 넘으면 리뷰 미완료다. 리뷰와 막는 지적 확인이 각각 한 번씩 다시 부를 수 있어 호출은 많으면 네 번, 기본값으로 12분이다. 워크플로 제한 시간은 15분이고, CI를 20분까지 기다리는 자동 머지 설치는 30분이다 | [Anthropic 문서][adaptive-thinking](`max_tokens`는 사고와 응답을 합친 상한이다). 16000은 [Anthropic 모델 이전 가이드][model-migration]의 예시 값이다(2026-12-22 확인). 사고를 끌 수 없는 모델이 있어 여유를 둔다 |
 | 제외 파일 | lock 파일, 생성 코드, 빌드 산출물, 바이너리와 `skip_paths`의 경로는 모델에 주지 않고 리뷰 본문에 적는다. 제외 파일이 있어도 자동 머지는 허용한다. 바뀐 파일이 전부 제외되면 사람에게 넘긴다 | [CodeRabbit][coderabbit]은 제외하고도 승인한다. [pr-agent][pr-agent]는 제외 파일이 있으면 자동 승인하지 않는다 |
 | 연결된 이슈 | PR이 닫는 이슈를 3개까지 읽어 충족 / 미충족 / 불분명을 리뷰에 적는다. 판정에는 쓰지 않는다 | [CodeRabbit][coderabbit](Issue Assessment 기본이 경고), [pr-agent][pr-agent] |
 | 건너뛰는 PR | 봇 계정의 PR(`skip_bots`, 기본 켬), 지정한 라벨이나 제목 키워드의 PR은 리뷰도 자동 머지도 하지 않는다 | [pr-agent][pr-agent](봇 PR을 기본으로 건너뜀), [CodeRabbit][cr-auto] |
@@ -177,7 +177,7 @@
 
 ## 9. REVIEW.md 갱신과 응축
 
-**형식.** `REVIEW.md`에는 심각도, 보고하지 않을 것, 규칙, 검사 네 섹션만 둔다. 모두 리뷰 방식을 바꾸는 지시다. 위험 경로와 있었던 일은 `.github/pr-review/history.md`에 둔다. 리뷰 모델은 `REVIEW.md`만 읽고, 위험 점수 계산이 이력 파일의 위험 경로를 읽는다. `pr-review-lite`와 영상은 네 섹션을 모두 `REVIEW.md`에 두지만, 스타 500 이상 저장소 10곳의 `REVIEW.md`([anthropics/anthropic-sdk-python][ex-anthropic], [vercel/next.js][ex-next], [oven-sh/bun][ex-bun] 등)와 [Claude Code Review 문서][cc-review-customize]는 이력을 두지 않는다.
+**형식.** `REVIEW.md`에는 심각도, 보고하지 않을 것, 규칙, 검사 네 섹션만 둔다. 모두 리뷰 방식을 바꾸는 지시다. 위험 경로와 있었던 일은 `.github/pr-review/history.md`에 둔다. 리뷰 모델은 `REVIEW.md`만 읽고, 위험 점수 계산이 이력 파일의 위험 경로를 읽는다. `pr-review-lite`와 영상은 규칙, 검사, 위험 경로, 있었던 일을 모두 `REVIEW.md`에 두지만, 스타 500 이상 저장소 10곳의 `REVIEW.md`([anthropics/anthropic-sdk-python][ex-anthropic], [vercel/next.js][ex-next], [oven-sh/bun][ex-bun] 등)와 [Claude Code Review 문서][cc-review-customize]는 이력을 두지 않는다.
 
 | 파일 | 섹션 | 내용 | 채우는 주체 |
 |---|---|---|---|
