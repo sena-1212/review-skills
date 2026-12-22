@@ -99,11 +99,11 @@
 |---|---|---|
 | 평가 순서 | 의도 → 아키텍처 → 테스트 → 영향 → 인라인 지적. 각각 🟢🟠🔴와 한 줄 이유. 한 줄 이유가 길면 끝을 잘라 쓴다 | [영상][video] 1:54–5:28, [`pr-review-lite`][lite](`REVIEW_SCHEMA`) |
 | 고객 영향 | 바뀐 동작이 고객의 돈, 데이터, 보안, 또는 전체·대다수 사용자의 핵심 흐름에 피해를 줄 수 있으면 🔴로 사람에게 보낸다. 일부 사용자만이거나 범위를 판단할 수 없으면 🟠다. 위험 점수와 등급은 바꾸지 않는다 | [CodeRabbit Merge Risk][cr-merge-risk](데이터 무결성·보안·가용성·권한), [Qodo Merge Risk][qodo-risk](손상 정도), [Warp][warp-risk](impact), [Atlassian][atlassian-sev]·[PagerDuty][pagerduty-sev](범위로 장애 등급을 나눔) |
-| 지적 등급 | blocking / suggestion / minor. 바뀐 줄에만 단다. 고칠 것이 없으면 없다고 쓴다 | [`pr-review-lite`][lite](`validate_review()`), [`codex-review` 스킬][codex-review] |
+| 지적 등급 | blocking / suggestion / minor. 더해진 줄에 단다. 막는 지적은 diff에 함께 나오는 바뀌지 않은 줄에도 단다. 코드를 지워서 생긴 버그는 가리킬 더해진 줄이 없기 때문이다. 고칠 것이 없으면 없다고 쓴다 | [`pr-review-lite`][lite](`validate_review()`), [`codex-review` 스킬][codex-review]. 바뀌지 않은 줄에도 달 수 있다는 것은 [GitHub 문서][gh-review-comments](`side`) |
 | 지적 개수 | 모델에는 찾은 것을 모두 적게 하고, 막는 지적을 확인한 뒤 코드가 줄인다. 막는 지적은 개수 제한 없이 모두 보이고, 나머지는 심각한 순으로 5개만 남기고 생략한 개수를 적는다. 막는 지적을 숨기면 고쳐지지 않은 채 다음 리뷰를 통과할 수 있다. 지적, 의도, 아키텍처 글이 1200자를 넘으면 리뷰를 버리지 않고 끝을 자른다. `pr-review-lite`는 찾을 때부터 5개로 제한한다 | 최신 모델은 "심각한 것만" 같은 지시를 그대로 따라 덜 보고하므로, 모두 보고하게 하고 따로 거르라고 한다([Anthropic 프롬프트 문서][prompting-opus], [CodeRabbit 평가][cr-opus5]). 상한은 사소한 지적에만 두고([Claude Code Review 문서][cc-review-customize]), 게시하지 않은 개수를 적는다([재리뷰 문서][cc-review-prs]) |
 | 심각도와 제외 | `REVIEW.md`에 심각도와 "보고하지 않을 것" 칸이 있으면 등급과 지적 여부를 그 기준으로 정한다. 보안 문제와 데이터 손실은 이 칸으로 낮추거나 숨기지 못한다 | [Claude Code Review 문서][cc-review-customize](예시의 What Important means here, Do not report), [Claude Code 글][cc-best](실패의 정의, 건너뛸 것) |
 | 규칙 인용 | 규칙을 적용한 지적은 `[R-01]`로 시작한다. 인라인 댓글에는 규칙 ID를 숨은 주석으로도 넣고 인용 집계는 그 주석을 읽는다 | `[R-01]`은 [`pr-review-lite`][lite]. 숨은 주석은 [CodeRabbit][coderabbit], [open-code-review][ocr], [pr-agent][pr-agent]가 모두 쓴다 |
-| 지적 확인 | 로컬 리뷰는 지적마다 `파일:줄`을 열어 확인하고 틀린 지적은 지운다. GitHub 리뷰는 막는 지적만 그 파일 전체와 함께 모델에 한 번 더 묻고, 코드와 맞지 않으면 고치면 좋음으로 낮춘다. 판단이 서지 않거나 호출이 실패하면 그대로 둔다(`verify_blocking`) | [Claude Code Review 문서][cc-review](Verify 단계), [Claude Code Review 영상][cc-review-video](찾는 에이전트와 검증 에이전트), [Cursor Bugbot 글][cursor-building](검증 모델로 오탐 거름), [Uber uReview][uber], [`codex-review` 스킬][codex-review] |
+| 지적 확인 | 로컬 리뷰는 지적마다 `파일:줄`을 열어 확인하고 틀린 지적은 지운다. GitHub 리뷰는 막는 지적만 그 파일 전체와 함께 모델에 한 번 더 묻고, 코드와 맞지 않으면 고치면 좋음으로 낮추고 이유를 지적에 붙인다. 글이 길면 지적을 줄이고 이유는 자르지 않는다. 판단이 서지 않거나 호출이 실패하면 그대로 둔다(`verify_blocking`) | [Claude Code Review 문서][cc-review](Verify 단계), [Claude Code Review 영상][cc-review-video](찾는 에이전트와 검증 에이전트), [Cursor Bugbot 글][cursor-building](검증 모델로 오탐 거름), [Uber uReview][uber], [`codex-review` 스킬][codex-review] |
 | 테스트의 질 | 테스트가 있다는 것만으로 🟢를 주지 않는다. 구현을 그대로 다시 단언하는 테스트, 실패할 수 없는 테스트, 꺼 버린 테스트를 지적한다 | [Matt Pocock][pocock] 5:00, [John Kim][john-kim] 7:00, [Spotify 글][spotify] |
 | 되돌릴 수 없는 변경 | 데이터 삭제, 사용자에게 나가는 메일·결제처럼 되돌릴 수 없는 부작용이 있으면 🔴로 사람에게 보낸다. 스키마·데이터 포맷 변경은 두 단계(새 형식을 읽게만 함 → 새 형식으로 씀)로 나뉘었는지 보고, 한 PR에서 같이 하면 🔴다 | [Matt Pocock][pocock] 17:00, [John Kim][john-kim] 10:10, [AWS Builders' Library][aws-rollback], [Google CRE 글][google-cre] |
 | 변경 요약 | 리뷰 댓글에 접힌 Walkthrough를 넣는다: 요약 문단, `Layer / File(s)`와 `Summary` 표, 호출 흐름이 바뀐 PR에만 Mermaid `sequenceDiagram`. 판정에는 쓰지 않는다 | [CodeRabbit][cr-walk], [Greptile][greptile-docs], [pr-agent][pr-agent]가 기본 기능으로 둔다. 형식은 CodeRabbit이 쓰인 실제 PR 두 건([TanStack/cli#490][tanstack-pr], [akash-network/console#3544][akash-pr]) |
@@ -114,8 +114,8 @@
 |---|---|---|
 | 지적 처리 | blocking과 suggestion은 작성 에이전트가 수정 커밋으로 반영하고 다시 올린다. 판단이 필요한 것만 사람에게 질문으로 남긴다 | [Matt Pocock][pocock] 15:20, [John Kim][john-kim] 14:40, [영상][video] 9:40, [Anthropic 글][anthropic-team] |
 | 라운드 상한 | 리뷰와 수정은 3라운드까지(`max_rounds`). 넘으면 사람에게 넘긴다 | [Anthropic 글][anthropic-team](50라운드 사례 뒤 3라운드), [`codex-review` 스킬][codex-review], [Stripe 글][stripe] |
-| 재리뷰 범위 | GitHub 쪽은 2라운드부터 모델에 PR 전체 diff, 직전 리뷰 뒤에 바뀐 부분, 이미 단 지적을 함께 준다(로컬 재리뷰는 바뀐 diff만 준다). 판정은 PR 전체로 하고, 같은 파일·줄에 이미 단 지적은 다시 달지 않는다. 막는 문제는 PR 어디에 있든 보고하게 하고, 나머지 새 지적만 바뀐 줄로 줄인다. 이전의 막는 지적은 줄에 달지 못한 것까지 모두 모델에 준다 | 바뀐 diff만 주면 자동 머지가 일부만 본 리뷰에 기댄다. [pr-agent][pr-agent]는 증분 리뷰로는 자동 승인하지 않는다. [CodeRabbit][cr-auto]과 [open-code-review][ocr]도 증분 리뷰를 한다 |
-| 열린 막는 지적 | 이 워크플로가 단 막는 지적의 스레드가 resolve되지 않았고 그 줄도 바뀌지 않았으면, 모델이 다시 지적하지 않아도 코드가 자동 머지를 막는다. 스레드를 읽지 못해도 막는다. 줄이 바뀌었으면 고쳐졌는지는 재리뷰가 판단한다. 다른 줄을 고쳤거나 틀린 지적이면 스레드를 resolve하고 워크플로를 다시 돌린다 | [Anthropic 글][anthropic-team](버그·보안 리뷰의 지적이 열려 있으면 머지 불가, 이유를 적고 닫음), [Cursor Bugbot 문서][bugbot-docs](이전 리뷰의 미해결 코멘트가 없어야 통과) |
+| 재리뷰 범위 | GitHub 쪽은 2라운드부터 모델에 PR 전체 diff, 직전 리뷰 뒤에 바뀐 부분, 이미 단 지적을 함께 준다(로컬 재리뷰는 바뀐 diff만 준다). 판정은 PR 전체로 하고, 같은 파일·줄에 이미 단 지적은 다시 달지 않는다. 막는 지적은 그 줄에 더 가벼운 지적만 있었거나 예전 스레드가 resolve됐으면 새로 단다. 달지 않으면 왜 🔴인지 볼 곳이 없다. 막는 문제는 PR 어디에 있든 보고하게 하고, 나머지 새 지적만 바뀐 줄로 줄인다. 이전의 막는 지적은 줄에 달지 못한 것까지 모두 모델에 준다 | 바뀐 diff만 주면 자동 머지가 일부만 본 리뷰에 기댄다. [pr-agent][pr-agent]는 증분 리뷰로는 자동 승인하지 않는다. [CodeRabbit][cr-auto]과 [open-code-review][ocr]도 증분 리뷰를 한다 |
+| 열린 막는 지적 | 이 워크플로가 단 막는 지적의 스레드가 resolve되지 않았고 그 줄도 바뀌지 않았으면, 모델이 다시 지적하지 않아도 코드가 자동 머지를 막는다. 스레드를 읽지 못해도 막는다. 줄이 바뀌었으면 고쳐졌는지는 재리뷰가 판단한다. 다른 줄을 고쳤거나 틀린 지적이면 스레드를 resolve하고 워크플로를 다시 돌린다. 줄에 달지 못한 막는 지적은 resolve할 스레드가 없으므로, 이전 리뷰에 하나라도 있었으면 그 PR은 사람이 확인하고 머지한다 | [Anthropic 글][anthropic-team](버그·보안 리뷰의 지적이 열려 있으면 머지 불가, 이유를 적고 닫음), [Cursor Bugbot 문서][bugbot-docs](이전 리뷰의 미해결 코멘트가 없어야 통과) |
 | 같은 커밋의 재실행 | 이미 리뷰를 게시한 커밋으로 워크플로가 다시 돌면 모델을 부르지 않고 게시된 판정(리뷰 본문의 숨은 표식)을 쓴다. 판정을 바꾸려면 새 커밋이 필요하다 | `pr-review-lite`는 머지 단계에서 모델을 다시 불러, 🔴였던 리뷰가 재실행으로 뒤집힐 수 있다. [pr-agent][pr-agent]도 바뀐 것이 없으면 다시 리뷰하지 않는다 |
 | 고쳐진 지적의 스레드 | 워크플로가 단 스레드 가운데 GitHub이 outdated로 표시했고 사람 답글이 없는 것을 닫는다. `contents: write`가 필요해 자동 머지를 켠 설치에서만 동작한다 | [open-code-review][ocr](outdated 기준). [CodeRabbit][coderabbit]과 [Claude Code Review][cc-review]는 모델이 판단한다 |
 
@@ -130,7 +130,7 @@
 | 리뷰한 커밋과 지금 head가 같다 | [`pr-review-lite`][lite], [Anthropic 글][anthropic-team], [pr-agent][pr-agent](푸시 시 승인 철회) |
 | 모델 리뷰가 끝났다. 응답 실패, 입력 한도 초과, 리뷰 없음은 미완료다(`pr-review-lite`는 API 키가 없으면 모델 리뷰 없이도 머지한다) | [영상][video] 8:30, [Anthropic 글][anthropic-team], [pr-agent][pr-agent](전체를 리뷰하지 못하면 자동 승인 안 함) |
 | 위험 등급이 `auto_merge`로 허용한 등급 이하다 | 아래 표 |
-| 이전 리뷰의 막는 지적 가운데 열린 스레드가 없다 | 5장 |
+| 이전 리뷰의 막는 지적 가운데 열린 스레드가 없고, 줄에 달지 못한 것도 없었다 | 5장 |
 | 리뷰가 3라운드를 넘지 않았다 | 5장 |
 | 저장소 변수 `PR_REVIEW_AUTO_MERGE`가 `off`가 아니다 | [Vercel 글][vercel](revert 비율이 기준선의 3배면 중단), [Meta RADAR 논문][meta-radar](일시 중지 스위치) |
 
@@ -227,6 +227,7 @@
 [cc-review-customize]: https://code.claude.com/docs/en/code-review-customize.md
 [cc-review-prs]: https://code.claude.com/docs/en/code-review-pull-requests
 [adaptive-thinking]: https://platform.claude.com/docs/en/build-with-claude/adaptive-thinking
+[gh-review-comments]: https://docs.github.com/en/rest/pulls/comments
 [cca-security]: https://github.com/anthropics/claude-code-action/blob/main/docs/security.md
 [cc-hooks]: https://code.claude.com/docs/en/hooks
 [approvals]: https://code.claude.com/docs/en/approvals.md
