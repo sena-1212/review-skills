@@ -182,6 +182,8 @@ class Setup(unittest.TestCase):
             self.assertEqual(done.returncode, 0, done.stderr)
             self.assertIn("KEEP  .github/pull_request_template.md", done.stdout)
             self.assertIn("Warning: no workflow", done.stdout)       # no CI yet: nothing would ever auto-merge
+            self.assertIn("Note: no REVIEW.md", done.stdout)
+            (target / "REVIEW.md").write_text("## Rules\n")
             (target / ".github" / "workflows" / "ci.yml").write_text("on: [pull_request]\n")
             config = json.loads((target / ".github" / "pr-review" / "config.json").read_text())
             self.assertEqual((config["auto_merge"], config["sensitive_paths"]), ("medium", ["src/core/**"]))
@@ -195,6 +197,7 @@ class Setup(unittest.TestCase):
             self.assertEqual(again.returncode, 0)
             self.assertNotIn("WRITE", again.stdout)
             self.assertNotIn("Warning", again.stdout)
+            self.assertNotIn("Note: no REVIEW.md", again.stdout)
             changed = subprocess.run([*SETUP, temp, "--apply", "--auto-merge", "low"], capture_output=True, text=True)
             self.assertNotEqual(changed.returncode, 0)
 

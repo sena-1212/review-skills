@@ -1,5 +1,5 @@
 """Tests for kit/review.py and kit/learn.py. Run: python3 scripts/check_repo.py --tests"""
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import json
 import os
 from pathlib import Path
@@ -304,14 +304,41 @@ class Providers(unittest.TestCase):
         self.assertEqual(sent["output_config"]["format"]["type"], "json_schema")
         self.assertNotIn("tool_choice", sent)
         self.assertEqual(sent["headers"]["x-api-key"], "k")
-        self.assertEqual(sent["max_tokens"], 6000)
-        kit.call_anthropic("k", "some-model", "sys", "ctx", post=anthropic, max_tokens=16000)
         self.assertEqual(sent["max_tokens"], 16000)
+        kit.call_anthropic("k", "some-model", "sys", "ctx", post=anthropic, max_tokens=32000)
+        self.assertEqual(sent["max_tokens"], 32000)
         with self.assertRaises(ValueError):
             kit.call_anthropic("k", "", "sys", "ctx", post=anthropic)
         refused = lambda *a, **k: {"stop_reason": "refusal", "content": [{"type": "text", "text": "{}"}]}  # noqa: E731
         with self.assertRaises(ValueError):
             kit.call_anthropic("k", "some-model", "sys", "ctx", post=refused)
+
+    def test_an_answer_that_missed_the_schema_is_asked_for_once_more(self):
+        good = {"stop_reason": "end_turn", "content": [{"type": "text", "text": '{"unfinished'},
+                                                       {"type": "text", "text": json.dumps(clean_review())}]}
+        bad = {"stop_reason": "schema_enforcement_failed", "content": [{"type": "text", "text": "{}"}]}
+        answers = [bad, good]
+        self.assertEqual(kit.call_anthropic("k", "m", "sys", "ctx", post=lambda *a, **k: answers.pop(0)),
+                         clean_review())                                 # the last text block holds the JSON
+        answers = [bad, bad, good]
+        with self.assertRaisesRegex(ValueError, "schema_enforcement_failed"):
+            kit.call_anthropic("k", "m", "sys", "ctx", post=lambda *a, **k: answers.pop(0))
+        self.assertEqual(answers, [good])                                # two calls at most
+
+    def test_findings_are_cut_to_five_only_after_the_check(self):
+        patch = "@@ -0,0 +1,8 @@\n" + "\n".join(f"+line{n}" for n in range(1, 9))
+        findings = [{"path": "src/cart.py", "line": n, "body": f"문제 {n}", "severity": "blocking"} for n in range(1, 8)]
+
+        def fake(key, model, system, context, schema=None, **limits):
+            if schema is kit.VERIFY_SCHEMA:                              # the first five are false alarms
+                return {"verdicts": [{"index": n, "real": n >= 5, "reason": "확인"} for n in range(7)]}
+            self.assertNotIn("up to five", system)
+            return clean_review(comments=findings)
+        pr = {"title": "t", "body": "", "files": [changed("src/cart.py", patch, 8, 0)]}
+        _, review = kit.model_review(pr, None, kit.load_config(None), {"PR_REVIEW_OPENAI_API_KEY": "o"},
+                                     calls={"openai": fake, "anthropic": None}, read_text=lambda path: "x")
+        self.assertEqual([c["line"] for c in review["comments"] if c["severity"] == "blocking"], [6, 7])
+        self.assertEqual((len(review["comments"]), review["more_findings"]), (5, 2))
 
     def test_model_review_sends_rules_and_validates(self):
         seen = {}
@@ -853,6 +880,39 @@ class Learn(unittest.TestCase):
             (folder / "REVIEW.md").write_text("## Rules\n\n- **R-01** · `src/cart.py` · keep cents\n")
             self.assertEqual(subprocess.run(build, capture_output=True).returncode, 0)
             self.assertIn("**R-01**", (folder / "REVIEW.md").read_text())   # "## Rules" is the rules section
+
+    def test_build_keeps_the_severity_and_do_not_report_sections(self):
+        fresh = learn.review_text()
+        for heading in (learn.SEVERITY, learn.SKIP, learn.RULES, learn.CHECKS):
+            self.assertIn(heading, fresh)
+        ours = ("## Severity rules\n\nA wrong total is blocking.\n\n## Do not report\n\n- src/gen/\n\n"
+                "## Rules\n\n- **R-01** · `src/cart.py` · keep cents\n")
+        self.assertEqual(learn.foreign_sections(ours), [])
+        again = learn.review_text(learn.review_text(ours))
+        for text in ("A wrong total is blocking.", "- src/gen/", "**R-01**"):
+            self.assertEqual(again.count(text), 1)
+        self.assertEqual([rule["id"] for rule in learn.parse_rules(again)], ["R-01"])
+
+    def test_a_fix_of_a_recent_change_is_a_fix_forward(self):
+        with tempfile.TemporaryDirectory() as temp:
+            repo = Path(temp)
+            make_repo(repo)
+
+            def commit(message, text, ago, name="cart.py"):
+                (repo / "store" / name).write_text(text)
+                stamp = (datetime.now(timezone.utc) - timedelta(days=ago)).isoformat()
+                sh(repo, "git", "add", "-A")
+                subprocess.run(["git", "-C", str(repo), "commit", "-q", "-m", message], check=True,
+                               env={**os.environ, "GIT_COMMITTER_DATE": stamp, "GIT_AUTHOR_DATE": stamp})
+            commit("feat: total", "total = 1\nold = 1\n", 100)
+            commit("feat: discount", "total = 2\nold = 1\n", 20)
+            commit("fix: discount total", "total = 3\nold = 1\n", 10)      # repairs a 10-day-old line
+            commit("fix: old bug", "total = 3\nold = 2\n", 5)              # that line was 95 days old
+            commit("feat: tune", "total = 4\nold = 2\n", 1)                # recent, but not a fix
+            found = learn.read_fix_forwards(repo, 365)
+            self.assertEqual([item["subject"] for item in found], ["fix: discount total"])
+            self.assertEqual((found[0]["paths"], found[0]["repaired"][0]["subject"]),
+                             (["store/cart.py"], "feat: discount"))
 
     def test_eval_scores_saved_reviews(self):
         with tempfile.TemporaryDirectory() as temp:
