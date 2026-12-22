@@ -177,6 +177,24 @@ class Review(unittest.TestCase):
         failed = kit.verify_blocking(kept, self.files, lambda *a: {}, "Korean", lambda path: None, 100_000)
         self.assertEqual((failed["failed"], kept["comments"][0]["severity"]), (True, "blocking"))  # unsure: keep
 
+    def test_the_reason_a_finding_was_downgraded_is_never_cut(self):
+        reason = "377줄에 이미 정의돼 있다"
+        for size in (300, 1190, 1200):
+            review = {"comments": [{"path": "src/cart.py", "line": 1, "severity": "blocking", "body": "가" * size}]}
+            kit.verify_blocking(review, self.files, lambda *a: {"verdicts": [{"index": 0, "real": False, "reason": reason}]},
+                                "Korean", lambda path: "x", 100_000)
+            body = review["comments"][0]["body"]
+            self.assertTrue(body.endswith(f"(검증 / Check: {reason})"))
+            self.assertLessEqual(len(body), kit.MAX_TEXT)
+
+    def test_a_blocking_finding_may_point_at_an_unchanged_line_of_the_diff(self):
+        patch = "@@ -1,3 +1,2 @@\n def pay(user):\n-    check(user)\n     charge(user)"      # the bug is a deleted line
+        found = [{"path": "src/cart.py", "line": 2, "severity": severity, "body": severity}
+                 for severity in ("blocking", "suggestion")]
+        review = kit.validate_review(clean_review(comments=found), [changed("src/cart.py", patch, 0, 1)])
+        self.assertEqual([(c["line"], c["severity"]) for c in review["comments"]], [(2, "blocking")])
+        self.assertNotIn("unanchored_blockers", review)
+
     def test_irreversible_is_required_and_red(self):
         raw = clean_review()
         del raw["irreversible"]
@@ -711,6 +729,32 @@ class GitHubFlow(unittest.TestCase):
         self.assertFalse(self.later_round([{"broken": True}]).merged)      # unreadable: a person looks
         clean = self.run_review(FakeGitHub([changed("src/cart.py")]))      # a first review reads no threads
         self.assertFalse([data for data in clean.posted("graphql") if "isResolved" in data["query"]])
+
+    def test_an_earlier_blocking_finding_without_a_line_holds_the_merge(self):
+        files = [changed("src/cart.py")]
+        first = kit.validate_review(clean_review(comments=[
+            {"path": "src/other.py", "line": 3, "severity": "blocking", "body": "호출하는 쪽이 깨진다"}]), files)
+        held = self.later_round([], body=kit.review_md(kit.score(files), first, "source"))     # the model drops it
+        self.assertFalse(held.merged)
+        self.assertIn("줄에 달지 못한 이전 막는 지적 1건", held.posted("/reviews")[0]["body"])
+        clean = kit.review_md(kit.score(files), kit.validate_review(clean_review(), files), "source")
+        self.assertTrue(self.later_round([], body=clean).merged)
+
+    def test_a_blocking_finding_found_again_after_its_thread_was_resolved_is_posted_again(self):
+        finding = {"path": "src/cart.py", "line": 1, "severity": "blocking", "body": "금액이 틀린다"}
+        was = kit.inline_body(finding)
+
+        def lines(*resolved):
+            threads = [{"id": "t", "isResolved": state, "isOutdated": False, "path": "src/cart.py", "line": 1,
+                        "comments": {"nodes": [{"body": was, "author": {"login": "github-actions"},
+                                                "pullRequestReview": {"databaseId": 11}}]}} for state in resolved]
+            fake = self.later_round(threads, model=self.capture({}, comments=[finding]),
+                                    comments=[{"pull_request_review_id": 11, "path": "src/cart.py", "line": 1, "body": was}])
+            self.assertFalse(fake.merged)
+            return [item["line"] for item in fake.posted("/reviews")[0]["comments"]]
+        self.assertEqual(lines(True), [1])
+        self.assertEqual(lines(False), [])            # still open: no second copy
+        self.assertEqual(lines(True, False), [])
 
     def test_every_earlier_blocking_finding_goes_back_to_the_model(self):
         first = kit.validate_review(clean_review(comments=[
