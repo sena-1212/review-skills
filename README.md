@@ -58,7 +58,7 @@ REVIEW.md 만들어 줘
 |---|---|
 | LOW 🟢 | 문서, 테스트, 스타일만 바꾼 변경 |
 | MEDIUM 🟠 | 일반 동작 코드와 설정 변경 |
-| HIGH 🔴 | 결제·인증·권한·보안·마이그레이션·시크릿 경로, CI·배포·인프라 파일(Dockerfile, Terraform 등), `sensitive_paths`에 적은 경로, 최근 90일 안에 장애나 revert가 있었던 경로, 리뷰 규칙과 설정 파일, 에이전트 설정·훅·스킬(`.claude/`, `.agents/`, `.codex/`, `.mcp.json`), Git 훅(`.husky/`, `.githooks/`) |
+| HIGH 🔴 | 결제·인증·권한·보안·마이그레이션·시크릿 경로, CI·배포·인프라 파일(Dockerfile, Terraform 등), `sensitive_paths`에 적은 경로, 최근 30일(`incident_days`) 안에 장애나 revert가 있었던 경로, 리뷰 규칙과 설정 파일, 에이전트 설정·훅·스킬(`.claude/`, `.agents/`, `.codex/`, `.mcp.json`), Git 훅(`.husky/`, `.githooks/`) |
 
 HIGH는 항상 사람이 본다. 자동 머지는 아래를 모두 만족할 때만 된다.
 

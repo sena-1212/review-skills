@@ -70,7 +70,7 @@
 | 저장소 지정 경로 | `sensitive_paths`에 적은 경로는 HIGH다. 민감 도메인과 함께, 잘못되면 앱 전체에 영향이 가는 공용 코드(진입점, 공용 인프라, 공유 상태)를 적는다 | [영상][video] 7:06, [Vercel 글][vercel], [Anthropic 글][anthropic-team], [John Kim][john-kim] 3:50 |
 | 설치할 때 후보 제안 | 기본값은 경로 이름만 보므로 이름이 다른 인증·결제 코드는 못 잡는다. 그래서 `pr-review-setup`이 CODEOWNERS, 기여 문서, 폴더 구조, CI 설정, 대표 소스를 읽어 후보를 근거와 함께 제안한다. 코드로 확인한 후보와 추정한 후보를 구분하고, 추정은 사용자가 확인한 것만 넣는다. 설치 스크립트는 기본값과 고른 glob이 실제 파일 몇 개에 맞는지 보여 준다 | [CodeRabbit의 설정 스킬][cr-config](MIT)에서 저장소 근거를 읽는 절차를 가져와 고쳤다: 근거 파일을 골라 읽고, 관찰과 추정을 나누고, 저장소가 정해 주지 못하는 것만 묻고, glob을 실제 파일에 대조한다(근거 한 곳). 이름이 아니라 하는 일로도 찾는다: 돈(가격, 쿠폰, 포인트, 주문 금액), 개인정보, 로그인·결제 같은 핵심 흐름. 장애 등급에서 가장 무겁게 치는 피해가 이것들이다([Atlassian][atlassian-sev], [PagerDuty][pagerduty-sev]). CodeRabbit도 저장소별 위험 기준의 예로 청구 변경을 든다([설정 문서][cr-configuration]) |
 | CODEOWNERS | 스크립트가 읽지 않는다. 설치할 때 경로를 골라 `sensitive_paths`에 적는다 | [CodeRabbit][cr-risk], [Claude Approvals][approvals], [pr-agent][pr-agent], [Cursor][cursor-approval]는 CODEOWNERS를 읽지 않고 설정 파일에 경로를 적는다. 직접 읽어 위험 판정에 쓰는 곳은 [Vercel][vercel] 한 곳이다 |
-| 장애·revert 경로 | 장애나 revert가 있었던 경로는 90일 동안 HIGH다(`incident_days`). 테스트·문서 경로여도 같다 | [영상][video] 7:06, [Meta DRS 논문][meta-drs]. [Google][google-bugpred]은 시간 감쇠, [Meta][meta-pts]는 기간 창을 두고 무기한 사례는 없다 |
+| 장애·revert 경로 | 장애나 revert가 있었던 경로는 30일 동안 HIGH다. 테스트·문서 경로여도 같다. 30일은 정한 값이다: 에이전트로 자주 머지하고 배포하는 저장소에서는 코드가 빨리 바뀐다. 저장소마다 `incident_days`로 바꾼다 | [영상][video] 7:06, [Meta DRS 논문][meta-drs]. [Google][google-bugpred]은 시간 감쇠, [Meta][meta-pts]는 7~56일의 기간 창(장애가 아니라 테스트 실패율)을 두고 무기한 사례는 없다 |
 | 리뷰와 에이전트를 좌우하는 파일 | `REVIEW.md`(하위 폴더 포함), `CLAUDE.md`, `AGENTS.md`, `.github/pr-review/`, 워크플로, 에이전트 설정·훅·스킬(`.claude/`, `.agents/`, `.codex/`, `.mcp.json`. `npx skills add`는 스킬을 `.agents/skills/`에 두고 `.claude/skills/`에서 링크한다), Git 훅(`.husky/`, `.githooks/`)을 바꾸는 PR은 HIGH다. `.claude/skills/`의 `SKILL.md`도 문서로 보지 않는다 | [pr-agent][pr-agent](`.pr_agent.toml`이 민감 경로), [Anthropic 글][anthropic-team], [Cursor][cursor-approval](정책 파일 변경은 사람 리뷰), [claude-code-action 보안 문서][cca-security](PR에서 `.claude/`, `.mcp.json`, `.husky/`를 기본 브랜치 것으로 되돌린다) |
 | 테스트·문서 판정 | 폴더 이름(`tests`, `docs` 등)이나 테스트 파일 이름 패턴일 때만 테스트·문서로 본다. `.github/workflows/` 아래는 예외로 치지 않는다 | `pr-review-lite`는 경로 어디든 `test`, `docs` 단어가 있으면 예외로 쳐서 `0003_add_test_table.sql`, `workflows/test.yml`이 LOW가 된다. [pr-agent][pr-agent]의 민감 경로에는 테스트 예외가 없다 |
 | 제외 파일의 가산 | 5장의 제외 파일은 patch가 없어도 +24를 더하지 않는다 | 제외 파일을 모델 리뷰에서 뺀 데 따른 것이다. 문서와 이미지를 함께 바꾼 PR이 MEDIUM이 되는 것을 막는다 |
@@ -177,14 +177,14 @@
 
 ## 9. REVIEW.md 갱신과 응축
 
-**형식.** `REVIEW.md`에는 심각도, 보고하지 않을 것, 규칙, 검사 네 섹션만 둔다. 모두 리뷰 방식을 바꾸는 지시다. 위험 경로와 있었던 일은 `.github/pr-review/history.md`에 둔다. 리뷰 모델은 `REVIEW.md`만 읽고, 위험 점수 계산이 이력 파일의 위험 경로를 읽는다. `pr-review-lite`와 영상은 규칙, 검사, 위험 경로, 있었던 일을 모두 `REVIEW.md`에 두지만, 스타 500 이상 저장소 10곳의 `REVIEW.md`([anthropics/anthropic-sdk-python][ex-anthropic], [vercel/next.js][ex-next], [oven-sh/bun][ex-bun] 등)와 [Claude Code Review 문서][cc-review-customize]는 이력을 두지 않는다.
+**형식.** `REVIEW.md`에는 심각도, 보고하지 않을 것, 규칙, 검사 네 섹션만 둔다. 모두 리뷰 방식을 바꾸는 지시다. 장애와 revert는 `.github/pr-review/history.md`에 두고, 없으면 파일을 만들지 않는다. 리뷰 모델은 `REVIEW.md`만 읽고, 위험 점수 계산이 `history.md`의 위험 경로를 읽는다. 머지된 PR의 목록은 읽는 곳이 없으므로 남기지 않는다. PR에서 배우는 일은 `learn.py feedback`과 `outcomes`가 필요할 때 이력을 직접 읽어서 한다([Claude Code 팀 글][cc-best]도 `gh`로 최근 PR을 훑으라고 한다). `pr-review-lite`와 영상은 규칙, 검사, 위험 경로, 있었던 일을 모두 `REVIEW.md`에 두지만, 스타 500 이상 저장소 10곳의 `REVIEW.md`([anthropics/anthropic-sdk-python][ex-anthropic], [vercel/next.js][ex-next], [oven-sh/bun][ex-bun] 등)와 [Claude Code Review 문서][cc-review-customize]는 이력을 두지 않는다.
 
 | 파일 | 섹션 | 내용 | 채우는 주체 |
 |---|---|---|---|
 | `REVIEW.md` | 심각도, 보고하지 않을 것 | 이 저장소에서 무엇이 실패인지, CI가 막는 것처럼 지적하지 않을 것(5장) | 스킬이 후보를 만들고 사람이 PR로 승인 |
 | `REVIEW.md` | 규칙 | `- **R-01** · 경로 · 지킬 것 · 확인 방법 · 근거`. 코드를 봐도 알 수 없는 것만 적는다 | 스킬이 후보를 만들고 사람이 PR로 승인 |
 | `REVIEW.md` | 검사 | 실제로 돌릴 검사 명령 | 스킬이 CI 설정에서 찾음 |
-| `history.md` | 위험 경로, 있었던 일 | 장애·revert가 났던 경로, 최근 PR과 장애 표 | 스크립트가 실행마다 다시 만듦 |
+| `history.md` | 위험 경로, 있었던 일 | 최근 장애·revert가 났던 경로와 그 사건 표. 기록이 있을 때만 있다 | 스크립트가 실행마다 다시 만듦 |
 
 | 갱신 입력 | 근거 |
 |---|---|

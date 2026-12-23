@@ -877,8 +877,9 @@ class LocalFlow(unittest.TestCase):
 
 
 class Learn(unittest.TestCase):
-    prs = [{"number": 3, "title": "Cart", "state": "closed", "body": "장바구니 수정", "files": [changed("src/cart.py")]},
-           {"number": 4, "title": "Docs", "state": "open", "body": "", "files": [changed("docs/a.md")]}]
+    def build(self, repo, *extra):
+        return subprocess.run([sys.executable, "-I", str(ROOT / "kit" / "learn.py"), "build", "--git", str(repo),
+                               "--out", str(repo / "REVIEW.md"), *extra], capture_output=True, text=True)
 
     def test_review_md_holds_rules_only_and_history_is_separate(self):
         previous = (f"# REVIEW.md\n\n{learn.RULES}\n\n- **R-01** · `src/cart.py` · 합계는 서버에서 계산 · `pytest tests/cart` · #3\n\n"
@@ -894,11 +895,10 @@ class Learn(unittest.TestCase):
         reverts = [{"sha": "1" * 40, "date": "2026-11-30", "reverted": "abc1234def", "subject": 'Revert "Batch"',
                     "paths": ["src/batch/sync.py"]}]
         from datetime import date
-        history = learn.history_text(self.prs, "test", incidents, reverts)
+        history = learn.history_text(incidents, reverts, 90)
         self.assertEqual(sorted(kit.incident_paths(history, 90, date(2026, 12, 5))),
                          ["src/batch/sync.py", "src/search/index.py"])
         self.assertEqual(kit.incident_paths(history, 90, date(2027, 6, 1)), [])
-        self.assertIn("- `src/cart.py` · 🟠 32 · #3", history)
 
     def test_incident_window_drops_old_records_and_comes_from_config(self):
         from datetime import date
@@ -909,19 +909,49 @@ class Learn(unittest.TestCase):
             recent = learn.read_incidents(path, 90, date(2026, 12, 5))
             self.assertEqual([r["paths"] for r in recent], [["a.py"]])
             self.assertEqual(len(learn.read_incidents(path)), 2)
-        from datetime import date, timedelta
+        from datetime import timedelta
         with tempfile.TemporaryDirectory() as temp:
-            folder = Path(temp)
-            (folder / ".github/pr-review").mkdir(parents=True)
-            (folder / ".github/pr-review/config.json").write_text(json.dumps({"incident_days": 180}))
-            snapshot = folder / "pr.json"
-            snapshot.write_text(json.dumps({"number": 1, "title": "t", "state": "closed", "files": [changed("docs/a.md")]}))
+            repo = Path(temp)
+            make_repo(repo)
+            folder = repo / ".github" / "pr-review"
+            folder.mkdir(parents=True)
             old = (date.today() - timedelta(days=120)).isoformat()
             (folder / "incidents.jsonl").write_text(json.dumps({"date": old, "paths": ["src/cart.py"]}) + "\n")
-            subprocess.run([sys.executable, "-I", str(ROOT / "kit" / "learn.py"), "build", "--local-json", str(snapshot),
-                            "--incidents", str(folder / "incidents.jsonl"), "--out", str(folder / "REVIEW.md")],
-                           check=True, capture_output=True)
-            self.assertIn("`src/cart.py`", (folder / kit.HISTORY_PATH).read_text())
+            (folder / "config.json").write_text(json.dumps({"incident_days": 180}))
+            self.assertEqual(self.build(repo).returncode, 0)
+            self.assertIn("`src/cart.py`", (repo / kit.HISTORY_PATH).read_text())
+
+    def test_history_file_exists_only_while_there_are_incidents_or_reverts(self):
+        with tempfile.TemporaryDirectory() as temp:
+            repo = Path(temp)
+            make_repo(repo)
+            history = repo / kit.HISTORY_PATH
+            self.assertIn("SKIP", self.build(repo).stdout)
+            self.assertFalse(history.exists())
+            history.parent.mkdir(parents=True)
+            history.write_text("# PR 이력 / PR history\n\n| #1 | 예전 형식 |\n")
+            self.assertIn("REMOVE", self.build(repo).stdout)
+            self.assertFalse(history.exists())
+            sh(repo, "git", "commit", "-q", "--allow-empty", "-m", "Unrelated change")
+            (repo / "store" / "payments" / "charge.py").write_text("broken\n")
+            sh(repo, "git", "commit", "-qam", "Lower minimum")
+            sh(repo, "git", "revert", "--no-edit", "HEAD")
+            self.assertIn("WRITE", self.build(repo).stdout.splitlines()[1])
+            text = history.read_text()
+            self.assertEqual(kit.incident_paths(text), ["store/payments/charge.py"])
+            self.assertNotIn("Unrelated change", text)
+            history.unlink()
+            self.assertNotEqual(self.build(repo, "--incidents", str(repo / "missing.jsonl")).returncode, 0)
+            shallow = repo / "shallow"
+            sh(repo, "git", "clone", "-q", "--depth", "1", f"file://{repo}", str(shallow))
+            self.assertIn("shallow", self.build(shallow).stderr)
+
+    def test_incident_days_is_a_number_each_repository_can_set(self):
+        self.assertEqual(kit.load_config(None)["incident_days"], 30)
+        self.assertEqual(kit.load_config('{"incident_days": 90}')["incident_days"], 90)
+        for value in ('"30"', "-1", "true"):
+            with self.assertRaises(ValueError):
+                kit.load_config(f'{{"incident_days": {value}}}')
 
     def test_condense_finds_candidates(self):
         text = (f"{learn.RULES}\n\n- **R-01** · `src/cart.py` · a · b\n- **R-02** · `src/gone.py` · a · b\n"
@@ -1000,17 +1030,14 @@ class Learn(unittest.TestCase):
     def test_build_does_not_wipe_a_hand_written_file(self):
         with tempfile.TemporaryDirectory() as temp:
             folder = Path(temp)
-            snapshot = folder / "pr.json"
-            snapshot.write_text(json.dumps({"number": 1, "title": "t", "state": "closed", "files": [changed("src/cart.py")]}))
-            build = [sys.executable, "-I", str(ROOT / "kit" / "learn.py"), "build", "--local-json", str(snapshot),
-                     "--out", str(folder / "REVIEW.md")]
+            make_repo(folder)
             (folder / "REVIEW.md").write_text("# Review\n\nAlways check totals.\n")
-            self.assertNotEqual(subprocess.run(build, capture_output=True).returncode, 0)   # no rules section
+            self.assertNotEqual(self.build(folder).returncode, 0)   # no rules section
             (folder / "REVIEW.md").write_text("## Rules\n\n- **R-01** · `src/cart.py` · keep cents\n\n## Team notes\n\nask kim\n")
-            self.assertNotEqual(subprocess.run(build, capture_output=True).returncode, 0)   # a section would be lost
+            self.assertNotEqual(self.build(folder).returncode, 0)   # a section would be lost
             self.assertIn("Team notes", (folder / "REVIEW.md").read_text())
             (folder / "REVIEW.md").write_text("## Rules\n\n- **R-01** · `src/cart.py` · keep cents\n")
-            self.assertEqual(subprocess.run(build, capture_output=True).returncode, 0)
+            self.assertEqual(self.build(folder).returncode, 0)
             self.assertIn("**R-01**", (folder / "REVIEW.md").read_text())   # "## Rules" is the rules section
 
     def test_build_keeps_the_severity_and_do_not_report_sections(self):
